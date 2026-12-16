@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,lowEnd=(()=>{try{return +(localStorage.getItem('sixes-quality')||9)<1.25}catch{return false}})(),renderer=new T.WebGLRenderer({antialias:!lowEnd,alpha:false,powerPreference:'high-performance'});
-renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1;
 document.body.prepend(renderer.domElement);
 const V=T.Vector3,pi=Math.PI,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),mix=(a,b,f)=>a+(b-a)*f;
 scene.background=new T.Color(0x07172c);
@@ -13,18 +14,22 @@ function mesh(parent,geo,c,x,y,z,w,h,d){
  const o=new T.Mesh(geo,mats.get(c));o.position.set(x,y,z);o.scale.set(w,h,d);parent.add(o);return o
 }
 const box=(p,...a)=>mesh(p,cube,...a),sphere=(p,...a)=>mesh(p,orb,...a);
+// 選手用: 角を丸めた部品（寸法ごとに形を作り回す）となめらかな球
+const roundGeo=new Map(),smoothOrb=new T.SphereGeometry(1,20,14);
+function rbox(p,c,x,y,z,w,h,d){if(Math.min(w,h,d)<.1)return box(p,c,x,y,z,w,h,d);const k=[w,h,d].join();if(!roundGeo.has(k))roundGeo.set(k,new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.3));return mesh(p,roundGeo.get(k),c,x,y,z,1,1,1)}
+const rsphere=(p,...a)=>mesh(p,smoothOrb,...a);
 function group(p){let g=new T.Group();p.add(g);return g}
 function bake(g){
- const parts=[];let offset=0;g.userData.fabric=[];
- for(let m of g.children){m.updateMatrix();let geo=m.geometry.clone().applyMatrix4(m.matrix),data=[];for(let i=0;i<geo.attributes.position.count;i++)data.push(...m.material.color.toArray());if(m.userData.fabric)g.userData.fabric.push([offset,offset+geo.attributes.position.count,m.userData.fabric]);offset+=geo.attributes.position.count;geo.setAttribute('color',new T.Float32BufferAttribute(data,3));parts.push(geo)}
+ const parts=[];let offset=0;g.userData.fabric=[];const loose=g.children.some(m=>!m.geometry.index);
+ for(let m of g.children){m.updateMatrix();let geo=m.geometry.clone().applyMatrix4(m.matrix),data=[];if(loose&&geo.index)geo=geo.toNonIndexed();for(let i=0;i<geo.attributes.position.count;i++)data.push(...m.material.color.toArray());if(m.userData.fabric)g.userData.fabric.push([offset,offset+geo.attributes.position.count,m.userData.fabric]);offset+=geo.attributes.position.count;geo.setAttribute('color',new T.Float32BufferAttribute(data,3));parts.push(geo)}
  g.clear();g.add(new T.Mesh(mergeGeometries(parts),new T.MeshLambertMaterial({vertexColors:true})))
 }
 function surface(w,h){let a=document.createElement('canvas');a.width=w;a.height=h;return a.getContext('2d')}
 function texture(c){let t=new T.CanvasTexture(c.canvas);t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t}
 let fieldScale=1.25,goalX=27*fieldScale,keeperX=goalX-1;
 let field=surface(2304,1408);field.scale(32,32);field.translate(36,22);
-for(let i=-9;i<9;i++){field.fillStyle=i%2?'#278659':'#2b905f';field.fillRect(i*4,-22,4,44)}
-for(let i=0;i<110000;i++){field.fillStyle=i%2?'#ffffff10':'#0027151a';field.fillRect(Math.random()*72-36,Math.random()*44-22,.05,.105)}
+for(let i=-9;i<9;i++){const g=field.createLinearGradient(i*4,0,i*4+4,0),c=i%2?['#2a8a5c','#27855a']:['#2f9663','#2c9160'];g.addColorStop(0,c[0]);g.addColorStop(1,c[1]);field.fillStyle=g;field.fillRect(i*4,-22,4.02,44)}
+{const v=field.createRadialGradient(0,0,8,0,0,44);v.addColorStop(0,'#ffffff0a');v.addColorStop(1,'#00200f26');field.fillStyle=v;field.fillRect(-36,-22,72,44)}
 field.strokeStyle='#eafff1';field.lineWidth=.11;field.strokeRect(-32,-18,64,36);
 function line(x,z,u,v){field.beginPath();field.moveTo(x,z);field.lineTo(u,v);field.stroke()}
 function arc(x,r,a=0,b=2*pi){field.beginPath();field.arc(x,0,r,a,b);field.stroke()}
@@ -42,7 +47,7 @@ for(let s of [-1,1]){
  box(stadium,navy,0,i*.57-.2,s*(22+i),88,.8,1.2);
  box(stadium,navy,s*(36+i),i*.57-.2,0,1.2,.8,44);
  for(let j=-70;j<=70;j+=touchDevice?2:1){
- const col=[0x3072ae,0x1f425f,0xd7e6f4,red,blue,0x243851,0x547399][Math.floor(Math.random()*7)];
+ const col=[0x1c3454,0x213d61,0x284870,0x30537d,0x3b5f8a,0x6f8aa9,0xb45545][Math.floor(Math.random()**1.4*7)];
  if(j%16)box(stadium,col,j*.6,i*.57+.45,s*(22+i),touchDevice?1:.46,.35+Math.random()*.5,.4)
  if(Math.abs(j)<36&&j%14)box(stadium,col,s*(36+i),i*.57+.45,j*.6,.4,.65,touchDevice?1:.48)
  }}
@@ -96,18 +101,18 @@ for(let team of [0,1])for(let i=0;i<6;i++){
  const legs=[],stick=group(g),arm=group(g);
  for(let s of [-1,1]){
  let leg=group(g);leg.position.set(.16*s,.84,0);legs.push(leg);
- cloth(box(leg,kit,0,-.17,0,.26,.36,.32),'pants');
- cloth(box(leg,kit,s*.132,-.17,0,.014,.35,.075),'edge');
- cloth(box(leg,kit,0,-.305,0,.267,.034,.325),'accent');box(leg,0xb47550,0,-.42,0,.18,.22,.2);box(leg,white,0,-.61,0,.19,.27,.21);box(leg,navy,0,-.77,.07,.22,.15,.38);bake(leg);
- cloth(box(body,kit,.39*s,1.32,0,.24,.32,.36),'sleeve');
- cloth(box(body,kit,.39*s,1.235,0,.247,.06,.374),'edge');
- cloth(box(body,kit,.39*s,1.29,0,.247,.027,.374),'accent');if(s<0){box(arm,0xba805c,0,0,.21,.17,.19,.5);box(arm,white,0,0,.5,.26,.26,.26)}else{box(body,0xba805c,.38,1.12,.18,.16,.19,.5);box(body,white,.38,1.13,.42,.21,.22,.22)}
+ cloth(rbox(leg,kit,0,-.17,0,.26,.36,.32),'pants');
+ cloth(rbox(leg,kit,s*.132,-.17,0,.014,.35,.075),'edge');
+ cloth(rbox(leg,kit,0,-.305,0,.267,.034,.325),'accent');rbox(leg,0xb47550,0,-.42,0,.18,.22,.2);rbox(leg,white,0,-.61,0,.19,.27,.21);rbox(leg,navy,0,-.77,.07,.22,.15,.38);bake(leg);
+ cloth(rbox(body,kit,.39*s,1.32,0,.24,.32,.36),'sleeve');
+ cloth(rbox(body,kit,.39*s,1.235,0,.247,.06,.374),'edge');
+ cloth(rbox(body,kit,.39*s,1.29,0,.247,.027,.374),'accent');if(s<0){rbox(arm,0xba805c,0,0,.21,.17,.19,.5);rbox(arm,white,0,0,.5,.26,.26,.26)}else{rbox(body,0xba805c,.38,1.12,.18,.16,.19,.5);rbox(body,white,.38,1.13,.42,.21,.22,.22)}
  }
- cloth(box(body,kit,0,1.14,0,.65,.69,.44),'main');cloth(box(body,kit,0,1.45,0,.74,.14,.46),'main');
- cloth(box(body,kit,0,.85,0,.66,.044,.452),'edge');
- if(goal)box(body,0xf9ce22,0,1.5,0,.75,.055,.47);
+ cloth(rbox(body,kit,0,1.14,0,.65,.69,.44),'main');cloth(rbox(body,kit,0,1.45,0,.74,.14,.46),'main');
+ cloth(rbox(body,kit,0,.85,0,.66,.044,.452),'edge');
+ if(goal)rbox(body,0xf9ce22,0,1.5,0,.75,.055,.47);
  
- cloth(sphere(body,kit,0,1.79,0,.35,.35,.36),'cap');box(body,navy,0,1.74,.28,.55,.21,.18);cloth(box(body,white,0,2.12,0,.09,.04,.28),'stripe');
+ cloth(rsphere(body,kit,0,1.79,0,.35,.35,.36),'cap');rbox(body,navy,0,1.74,.28,.55,.21,.18);cloth(rbox(body,white,0,2.12,0,.09,.04,.28),'stripe');
  box(stick,0xcdd9ed,.33,1.35,.46,.058,1.92,.058).rotation.z=-.94;
  let hoop=goal?.39:.25;
  for(let j=0;j<12;j++){let a=j*pi/6;box(stick,white,1.19+hoop*Math.cos(a),1.98+hoop*Math.sin(a),.46,hoop*.62,.06,.075).rotation.z=a+pi/2}
@@ -1066,8 +1071,9 @@ window.onkeydown=window.onkeyup=e=>{
  if(mode!=='play')return;keys[k]=down;if(k==='u')action('punch',down);if(k==='i')action('check',down);if(k==='l')action('beat',down);if(k==='j'||k==='k')action(k==='j'?'pass':'shot',down)
 };
 // 滑らかさ最優先: 解像度は重い時だけ下げ、一度下げたらその端末では上げ直さない（上げ下げの繰り返しで引っかかるため）
-const savedQuality=(()=>{try{return +localStorage.getItem('sixes-quality')||0}catch{return 0}})();
-let quality=savedQuality||(touchDevice?1.25:1.65),frameAvg=17,qualityAt=0,slowFrames=0,calmFor=0,lowered=!!savedQuality,warm=0;
+try{localStorage.removeItem('sixes-quality')}catch{}
+const floorQ=Math.min(touchDevice?1.25:1.5,devicePixelRatio||1);
+let quality=Math.min(touchDevice?1.5:1.75,Math.max(floorQ,devicePixelRatio||1)),frameAvg=17,qualityAt=0,slowFrames=0,calmFor=0,lowered=false,warm=0;
 function tuneResolution(dt,now){
  if(mode!=='play'||dt>.25)return;
  warm+=dt;if(warm<3)return;
@@ -1076,11 +1082,10 @@ function tuneResolution(dt,now){
  if(now-qualityAt<1500)return;
  const top=Math.min(touchDevice?1.5:2,devicePixelRatio||1);
  let next=quality;
- if(slowFrames>4||frameAvg>19.5){next=Math.max(.75,quality-.25);lowered=true}
+ if(slowFrames>4||frameAvg>19.5){next=Math.max(floorQ,quality-.25);lowered=true}
  else if(!lowered&&calmFor>10&&quality<top){next=Math.min(top,quality+.25);calmFor=0}
  slowFrames=0;
  qualityAt=now;
- if(next!==quality&&lowered)try{localStorage.setItem('sixes-quality',String(next))}catch{}
  if(next!==quality){quality=next;renderer.setPixelRatio(Math.min(quality,devicePixelRatio))}
 }
 function resize(){if(layoutKey()!==axis){if(editing)finishLayout(false);loadPositions()}camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(quality,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);if(mode==="play")fitField();applyPositions()}
