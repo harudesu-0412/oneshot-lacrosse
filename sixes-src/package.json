@@ -1,0 +1,16 @@
+{
+  "name": "oneshot-sixes",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node test.cjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "peerjs": "^1.5.5",
+    "playwright-core": "^1.66.0",
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0"
+  }
+}
