@@ -40,6 +40,18 @@ canvas{position:absolute;inset:0;display:block}
 .tip{margin:-14px 0 26px;font-size:13px;font-weight:700;opacity:.85}
 #play{font:italic 800 26px/1 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.12em;color:#0b1730;background:#fff;border:0;padding:16px 64px;transform:skewX(-12deg);cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.3)}
 #play:active{background:#f2b134}
+@media(max-width:374px){
+  #intro{padding-inline:12px}
+  .how{gap:4px;font-size:13px}
+  .how span{padding-inline:7px}
+}
+@media(max-height:440px){
+  #intro{padding-block:10px max(10px,env(safe-area-inset-bottom))}
+  .ic h1{font-size:min(18vh,16vw)}
+  .how{margin:14px 0 8px}
+  .tip{margin:0 0 12px}
+  #play{padding-block:10px}
+}
 @keyframes ban{0%{opacity:0;transform:translateX(-60px)}12%{opacity:1;transform:translateX(0)}80%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(40px)}}
 @keyframes bump{0%{transform:scale(1)}35%{transform:scale(1.35)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#ban.show{animation:ban 1.7s steps(1) forwards}#sk.bump{animation:none}}
