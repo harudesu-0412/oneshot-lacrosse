@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,renderer=new T.WebGLRenderer({antialias:!touchDevice,alpha:false});
+const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
 document.body.prepend(renderer.domElement);
 const V=T.Vector3,pi=Math.PI,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),mix=(a,b,f)=>a+(b-a)*f;
 scene.background=new T.Color(0x07172c);
@@ -19,7 +20,7 @@ function bake(g){
  g.clear();g.add(new T.Mesh(mergeGeometries(parts),new T.MeshLambertMaterial({vertexColors:true})))
 }
 function surface(w,h){let a=document.createElement('canvas');a.width=w;a.height=h;return a.getContext('2d')}
-function texture(c){let t=new T.CanvasTexture(c.canvas);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}
+function texture(c){let t=new T.CanvasTexture(c.canvas);t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t}
 let fieldScale=1.25,goalX=27*fieldScale,keeperX=goalX-1;
 let field=surface(2304,1408);field.scale(32,32);field.translate(36,22);
 for(let i=-9;i<9;i++){field.fillStyle=i%2?'#278659':'#2b905f';field.fillRect(i*4,-22,4,44)}
@@ -743,7 +744,7 @@ function draw(dt){
  for(let p of players){
  if(p.out)continue;
  let swing=Math.sin(p.phase);
- const blend=side==='guest'?1-Math.exp(-dt*40):1;
+ const blend=side==='guest'&&p===active?1-Math.exp(-dt*30):1;
  p.viewX=mix(p.viewX??p.x,p.x,blend);p.viewZ=mix(p.viewZ??p.z,p.z,blend);
  p.g.position.set(p.viewX,.04*Math.abs(swing),p.viewZ);p.legs[0].rotation.x=swing*.65;p.legs[1].rotation.x=-swing*.65;p.body.rotation.x=p===owner&&charge>=0?-.32:.06;
  const hit=Math.sin(pi*p.punch/.42);
@@ -1043,9 +1044,11 @@ function drag(e){
  const r=$('stick').getBoundingClientRect(),x=e.clientX-r.left-r.width/2,z=e.clientY-r.top-r.height/2,b=r.width*.33,l=Math.max(b,Math.hypot(x,z)),travel=$('stick').offsetWidth*.33;
  joy=[x/l,z/l];if(performance.now()-lastSent>15)sendStick(performance.now());$('knob').style.transform='translate('+x*travel/l+'px,'+z*travel/l+'px)'
 }
-$('stick').onpointerdown=e=>{if(finger!==null)return;finger=e.pointerId;$('stick').setPointerCapture(finger);drag(e)};
-$('stick').onpointermove=drag;
-$('stick').onlostpointercapture=e=>{if(e.pointerId===finger){finger=null;joy=[0,0];sendStick(performance.now());$('knob').style.transform=''}};
+function releaseStick(e){if(e.pointerId===finger){finger=null;joy=[0,0];sendStick(performance.now());$('knob').style.transform=''}}
+$('stick').onpointerdown=e=>{if(finger!==null)return;finger=e.pointerId;try{$('stick').setPointerCapture(finger)}catch{}drag(e)};
+// GKボタンなどで入力がリセットされても、指を置いたままなら操作を引き継ぐ
+$('stick').onpointermove=e=>{if(finger===null&&$('stick').hasPointerCapture(e.pointerId))finger=e.pointerId;drag(e)};
+$('stick').onpointerup=$('stick').onpointercancel=$('stick').onlostpointercapture=releaseStick;
 for(let b of document.querySelectorAll('.act')){
  b.onpointerdown=e=>{if(b.dataset.id)return;b.dataset.id=e.pointerId;if(b.id==='shot')b.startX=owner===active&&!active.goal?e.clientX:null;b.setPointerCapture(e.pointerId);b.classList.add('on');action(b.id,true)};
  function tryFake(e){
@@ -1062,12 +1065,15 @@ window.onkeydown=window.onkeyup=e=>{
  if(down&&k==='escape'&&mode==='play'){menu('pause');return}
  if(mode!=='play')return;keys[k]=down;if(k==='u')action('punch',down);if(k==='i')action('check',down);if(k==='l')action('beat',down);if(k==='j'||k==='k')action(k==='j'?'pass':'shot',down)
 };
-let quality=touchDevice?1.25:1.65,frameAvg=17,qualityAt=0;
+let quality=touchDevice?1.6:2,frameAvg=17,qualityAt=0,slowFrames=0;
+// 60fpsを最優先: 遅れたらすぐ解像度を下げ、余裕が続いた時だけ少しずつ上げる
 function tuneResolution(dt,now){
- if(!touchDevice||mode!=='play')return;
- frameAvg+=.05*(1000*dt-frameAvg);
- if(now-qualityAt<3500)return;
- const next=frameAvg>31?Math.max(.85,quality-.2):frameAvg<19?Math.min(1.35,quality+.1):quality;
+ if(mode!=='play')return;
+ const ms=1000*dt;frameAvg+=.08*(ms-frameAvg);if(ms>24)slowFrames++;
+ if(now-qualityAt<(slowFrames>6?1200:4000))return;
+ const top=Math.min(touchDevice?2:2.25,devicePixelRatio||1);
+ const next=slowFrames>6||frameAvg>21?Math.max(.8,quality-.2):frameAvg<17.6&&slowFrames===0?Math.min(top,quality+.1):quality;
+ slowFrames=0;
  qualityAt=now;
  if(next!==quality){quality=next;renderer.setPixelRatio(Math.min(quality,devicePixelRatio))}
 }
@@ -1162,7 +1168,7 @@ function connectFour(service,c,host){
  }
  c.on('close',drop);c.on('error',drop);
  setTimeout(()=>{if(valid()&&!c.open){drop();c.close()}},20000);
- c.on('open',()=>{if(valid()&&host)publishSeats()});
+ c.on('open',()=>{if(!valid())return;if(host){c.fast=fastLane(c.peerConnection,m=>fastInput(m,c));publishSeats()}else fast=fastLane(c.peerConnection,receiveFast)});
  c.on('data',data=>{
   if(!valid()||typeof data!=='string'||data.length>8000)return;
   let m;try{m=JSON.parse(data)}catch{return}
@@ -1182,6 +1188,7 @@ function connectFour(service,c,host){
   }
   if(m[0]==='pause'||m[0]==='resume'){receive(m);return}
   if(m[0]!=='i'||mode!=='play'||!Number.isFinite(m[1])||!Number.isFinite(m[2]))return;
+  if(Number.isFinite(m[5])){if(m[5]<=(c.inSeq||0))return;c.inSeq=m[5]}
   const ctrl=pilots[c.slot],k=(c.slot>=2?-1:1)/Math.max(1,Math.hypot(m[1],m[2]));
   ctrl.stick=[m[1]*k,m[2]*k];
   if(typeof m[3]==='string')squadAction(ctrl,m[3],!!m[4])
@@ -1209,7 +1216,7 @@ function roomStart(host){
    };
    c.on('data',data=>adapter.onmessage?.({data}));
    c.on('close',()=>adapter.onclose?.());
-   openChannel(adapter)
+   openChannel(adapter);fast=fastLane(c.peerConnection,side==='host'?fastInput:receiveFast)
   });
   c.on('error',()=>{if(roomPeer===service&&c===roomLink)netFail('通信が切れました。部屋を作り直してください。')});
   setTimeout(()=>{if(c===roomLink&&!c.open)fail('直接接続できませんでした。')},20000)
@@ -1233,6 +1240,7 @@ $('alternate').onclick=()=>{
 };
 
 function netClose(){
+ fast?.close();fast=null;snaps=[];clockOff=null;netSeq=lastSeq=inSeq=0;
  endWait();links=[];squad=false;seat=0;pilots=[];peerActive=null;seq++;stopCamera();const oldRoom=roomPeer;roomPeer=null;roomLink=null;online=false;side='';
  if(channel){channel.onclose=null;channel.close();channel=null}
  if(peer){peer.onconnectionstatechange=null;peer.close();peer=null}
@@ -1298,6 +1306,7 @@ function openChannel(c){
  };
  c.onopen=()=>{
   if(c!==channel||online)return;
+  if(peer&&!fast)fast=fastLane(peer,side==='host'?fastInput:receiveFast);
   stopCamera();
   if(side==='host'){
    if(!waiting){waitRoom(String(10000000+crypto.getRandomValues(new Uint32Array(1))[0]%90000000));duoWaiting([schoolIds[0],null])}
@@ -1398,18 +1407,21 @@ function rivalAction(id,down){
 }
 const roundNet=v=>Math.round(v*100)/100;
 function sendState(){
- if(!online||side!=='host'||(!squad&&mode!=='end'&&channel.bufferedAmount>1600))return;
+ const lane=mode!=='end'&&fast?.readyState==='open'?fast:channel;
+ if(!online||side!=='host'||(!squad&&mode!=='end'&&lane.bufferedAmount>1600))return;
  const idx=p=>p?players.indexOf(p):-1;
  const a=players.map(p=>p.out?null:[Math.round(p.x*100),Math.round(p.z*100),Math.round(p.g.rotation.y*100),Math.round((p.phase%(2*pi))*100),Math.round(p.swingTime*100),Math.round(p.punch*100),Math.round(p.stun*100)]);
  const state=['s',a,idx(owner),idx(peerActive),flight?[idx(flight.p),idx(flight.q),flight.shot,roundNet(flight.z)]:null,ball.position.toArray().map(roundNet),score,roundNet(left),roundNet(freeze),roundNet(rStamina),roundNet(rCharge),roundNet(rBeat),roundNet(rPunch),mode,ot,roundNet(attackTime),roundNet(clearTime),small,roundNet(rSave),roundNet(rWait)];
- if(!squad){tx(state);return}
+ state[21]=Math.round(performance.now());state[22]=++netSeq;
+ if(!squad){lane.send(JSON.stringify(state));return}
  otherKeeper=!!driver(players[5]);
  for(const l of links){
-  if(!l.open||(mode!=='end'&&l.dataChannel?.bufferedAmount>1600))continue;
+  const ll=mode!=='end'&&l.fast?.readyState==='open'?l.fast:l;
+  if(!l.open||(mode!=='end'&&(ll===l?l.dataChannel?.bufferedAmount:ll.bufferedAmount)>1600))continue;
   const c=pilots[l.slot];
   state[3]=idx(c.p);state[9]=roundNet(c.energy);state[10]=roundNet(c.charge);state[11]=roundNet(c.beat);state[12]=roundNet(c.punch);
   state[18]=roundNet(c.save);state[19]=roundNet(c.wait);state[20]=!!driver(players[c.p.team*6+5]);
-  l.send(JSON.stringify(state))
+  ll.send(JSON.stringify(state))
  }
 }
 function receive(m){
@@ -1427,26 +1439,32 @@ function receive(m){
   rRun=false;rCharge=-1;rLock=0;rxInput=[0,0];return
  }
  if(m[0]!=='i'||!Number.isFinite(m[1])||!Number.isFinite(m[2]))return;
+ if(Number.isFinite(m[5])){if(m[5]<=inSeq)return;inSeq=m[5]}
  const l=Math.max(1,Math.hypot(m[1],m[2]));rxInput=[-m[1]/l,-m[2]/l];
  if(typeof m[3]==='string')rivalAction(m[3],!!m[4]);
  return
  }
  if(m[0]!=='s'||m[1]?.length!==12)return;
+ if(Number.isFinite(m[22])){if(m[22]<=lastSeq)return;lastSeq=m[22]}
  if(small!==!!m[17]){setFormat(!!m[17]);$('format').value=small?'2':'6'}
  ot=m[14];attackTime=m[15];clearTime=m[16];rSave=m[18];saveTime=rSave;saveWait=m[19];
  const flip=reverseSide(),sign=flip?-1:1;
  const idx=n=>n<0?null:players[flip?(n+6)%12:n];
  if(squad){fixed=idx(m[3]);otherKeeper=m[20]}
+ const pose=[],timed=Number.isFinite(m[21]);
  for(let i=0;i<12;i++){
  if(!m[1][i])continue;
  const p=idx(i),[x,z,y,phase,swing,punch,stun]=m[1][i].map(v=>v*.01);
+ pose[players.indexOf(p)]=[sign*x,sign*z,y+(flip?pi:0)];
+ p.phase=phase;p.swingTime=swing;p.punch=punch;p.stun=stun;
+ if(timed&&snaps.length>1&&p!==idx(m[3]))continue;
  if(Math.hypot(p.x-sign*x,p.z-sign*z)>3){p.viewX=sign*x;p.viewZ=sign*z}
- p.x=sign*x;p.z=sign*z;p.g.rotation.y=y+(flip?pi:0);p.phase=phase;p.swingTime=swing;p.punch=punch;p.stun=stun
+ p.x=sign*x;p.z=sign*z;p.g.rotation.y=y+(flip?pi:0)
  }
  const wasKeeper=active?.goal;owner=idx(m[2]);active=idx(m[3]);let f=m[4];flight=f?{p:idx(f[0]),q:idx(f[1]),shot:f[2],z:sign*f[3]}:null;
  if(!wasKeeper&&holdingKeeper()){watchGoal(false);centerCamera()}
  if((wasKeeper&&!active.goal)||(watching&&flight?.p===players[5]&&flight.q))leaveKeeper();
- ball.position.set(sign*m[5][0],m[5][1],sign*m[5][2]);score=flip?[m[6][1],m[6][0]]:m[6];left=m[7];freeze=m[8];stamina=m[9];charge=m[10];beatCD=m[11];punchCD=m[12];
+ const bp=[sign*m[5][0],m[5][1],sign*m[5][2]];if(!(timed&&snaps.length>1)||m[2]>=0)ball.position.set(...bp);if(timed)remember(m[21],pose,bp);score=flip?[m[6][1],m[6][0]]:m[6];left=m[7];freeze=m[8];stamina=m[9];charge=m[10];beatCD=m[11];punchCD=m[12];
  if(m[13]==='end'&&mode!=='end')menu('end')
 }
 let lastInput='',lastSent=-500;
@@ -1454,13 +1472,51 @@ function sendStick(now){
  if(!online||side!=='guest'||mode!=='play')return;
  const [x,z]=input().map(roundNet),id=x+','+z;
  if(id===lastInput&&now-lastSent<220)return;
- if(channel.bufferedAmount>1200)return;
- lastInput=id;lastSent=now;tx(['i',x,z])
+ const quick=fast?.readyState==='open'&&(x||z);
+ if((quick?fast:channel).bufferedAmount>1200)return;
+ lastInput=id;lastSent=now;++inSeq;if(quick)fast.send(JSON.stringify(['j',x,z,inSeq]));else tx(['i',x,z,0,0,inSeq])
 }
 function tickPeer(now){
- if(!online||mode!=='play'||now-clockNet<32)return;
- clockNet=now;
- if(side==='host')sendState();else sendStick(now)
+ if(!online||mode!=='play')return;
+ if(side==='guest'){smoothGuest(now);if(now-clockNet>=16){clockNet=now;sendStick(now)}return}
+ if(now-clockNet<25)return;
+ clockNet=now;sendState()
+}
+// 位置情報は取りこぼしても待たない専用回線で送る（両端で同じ番号の回線を作る）
+let fast=null,netSeq=0,lastSeq=0,inSeq=0,snaps=[],clockOff=null,jitter=20;
+function fastLane(pc,onmsg){
+ try{
+  const d=pc.createDataChannel('fast',{negotiated:true,id:101,ordered:false,maxRetransmits:0});
+  d.onmessage=e=>{if(typeof e.data!=='string'||e.data.length>8000)return;let m;try{m=JSON.parse(e.data)}catch{return}if(Array.isArray(m))onmsg(m)};
+  return d
+ }catch{return null}
+}
+function receiveFast(m){if(online&&side==='guest'&&m[0]==='s')receive(m)}
+function fastInput(m,link){
+ if(!online||side!=='host'||mode!=='play'||m[0]!=='j'||!Number.isFinite(m[1])||!Number.isFinite(m[2])||!Number.isFinite(m[3]))return;
+ if(link){if(m[3]<=(link.inSeq||0))return;link.inSeq=m[3];const k=(link.slot>=2?-1:1)/Math.max(1,Math.hypot(m[1],m[2]));pilots[link.slot].stick=[m[1]*k,m[2]*k];return}
+ if(m[3]<=inSeq)return;inSeq=m[3];const l=Math.max(1,Math.hypot(m[1],m[2]));rxInput=[-m[1]/l,-m[2]/l]
+}
+// ゲスト: 少し前の時点を2つの状態の間で補間して描く
+function remember(t,pose,b){
+ const o=performance.now()-t;
+ if(clockOff==null||o<clockOff)clockOff=o;else clockOff+=(o-clockOff)*.005;
+ jitter+=(Math.min(200,o-clockOff)-jitter)*.05;
+ snaps.push({t,pose,b});if(snaps.length>16)snaps.shift()
+}
+function smoothGuest(now){
+ if(snaps.length<2||clockOff==null)return;
+ const at=now-clockOff-clamp(35+jitter*1.6,50,170);
+ let i=snaps.length-2;while(i>0&&snaps[i].t>at)i--;
+ const a=snaps[i],b=snaps[i+1],k=clamp((at-a.t)/Math.max(1,b.t-a.t),0,1);
+ for(let j=0;j<12;j++){
+  const p=players[j],u=a.pose[j],v=b.pose[j];
+  if(!u||!v||p===active||p.out)continue;
+  if(Math.hypot(u[0]-v[0],u[1]-v[1])>3){p.x=v[0];p.z=v[1];p.viewX=v[0];p.viewZ=v[1];p.g.rotation.y=v[2];continue}
+  p.x=u[0]+(v[0]-u[0])*k;p.z=u[1]+(v[1]-u[1])*k;
+  let d=v[2]-u[2];d-=Math.round(d/(2*pi))*2*pi;p.g.rotation.y=u[2]+d*k
+ }
+ if(!owner&&a.b&&b.b)ball.position.set(a.b[0]+(b.b[0]-a.b[0])*k,a.b[1]+(b.b[1]-a.b[1])*k,a.b[2]+(b.b[2]-a.b[2])*k)
 }
 $('leave').onclick=()=>{
  if(mode==='end'){netClose();return}
@@ -1490,3 +1546,5 @@ requestAnimationFrame(frame);
 
 
 
+
+if(location.hash==='#debug')window.__dbg={players,ball,get side(){return side},get mode(){return mode},get owner(){return owner},get snaps(){return snaps},get clockOff(){return clockOff},get jitter(){return jitter},get fast(){return fast},get active(){return active}};
