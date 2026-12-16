@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+const $=id=>document.getElementById(id), scene=new T.Scene(),camera=new T.PerspectiveCamera(43,1,.2,200),touchDevice=matchMedia("(pointer:coarse)").matches,lowEnd=(()=>{try{return +(localStorage.getItem('sixes-quality')||9)<1.25}catch{return false}})(),renderer=new T.WebGLRenderer({antialias:!lowEnd,alpha:false,powerPreference:'high-performance'});
 renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
 document.body.prepend(renderer.domElement);
 const V=T.Vector3,pi=Math.PI,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),mix=(a,b,f)=>a+(b-a)*f;
@@ -1065,16 +1065,22 @@ window.onkeydown=window.onkeyup=e=>{
  if(down&&k==='escape'&&mode==='play'){menu('pause');return}
  if(mode!=='play')return;keys[k]=down;if(k==='u')action('punch',down);if(k==='i')action('check',down);if(k==='l')action('beat',down);if(k==='j'||k==='k')action(k==='j'?'pass':'shot',down)
 };
-let quality=touchDevice?1.6:2,frameAvg=17,qualityAt=0,slowFrames=0;
-// 60fpsを最優先: 遅れたらすぐ解像度を下げ、余裕が続いた時だけ少しずつ上げる
+// 滑らかさ最優先: 解像度は重い時だけ下げ、一度下げたらその端末では上げ直さない（上げ下げの繰り返しで引っかかるため）
+const savedQuality=(()=>{try{return +localStorage.getItem('sixes-quality')||0}catch{return 0}})();
+let quality=savedQuality||(touchDevice?1.25:1.65),frameAvg=17,qualityAt=0,slowFrames=0,calmFor=0,lowered=!!savedQuality,warm=0;
 function tuneResolution(dt,now){
- if(mode!=='play')return;
+ if(mode!=='play'||dt>.25)return;
+ warm+=dt;if(warm<3)return;
  const ms=1000*dt;frameAvg+=.08*(ms-frameAvg);if(ms>24)slowFrames++;
- if(now-qualityAt<(slowFrames>6?1200:4000))return;
- const top=Math.min(touchDevice?2:2.25,devicePixelRatio||1);
- const next=slowFrames>6||frameAvg>21?Math.max(.8,quality-.2):frameAvg<17.6&&slowFrames===0?Math.min(top,quality+.1):quality;
+ calmFor=frameAvg<17.2&&ms<20?calmFor+dt:0;
+ if(now-qualityAt<1500)return;
+ const top=Math.min(touchDevice?1.5:2,devicePixelRatio||1);
+ let next=quality;
+ if(slowFrames>4||frameAvg>19.5){next=Math.max(.75,quality-.25);lowered=true}
+ else if(!lowered&&calmFor>10&&quality<top){next=Math.min(top,quality+.25);calmFor=0}
  slowFrames=0;
  qualityAt=now;
+ if(next!==quality&&lowered)try{localStorage.setItem('sixes-quality',String(next))}catch{}
  if(next!==quality){quality=next;renderer.setPixelRatio(Math.min(quality,devicePixelRatio))}
 }
 function resize(){if(layoutKey()!==axis){if(editing)finishLayout(false);loadPositions()}camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(quality,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);if(mode==="play")fitField();applyPositions()}
