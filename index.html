@@ -32,6 +32,7 @@ canvas{position:absolute;inset:0;display:block}
 #padL{left:16px}#padR{right:16px}
 .pad.on{transform:scale(.9);background:rgba(255,255,255,.36)}
 .pad .ring{position:absolute;inset:-10px;width:120px;height:120px;overflow:visible}
+.pad span{transition:opacity .6s}.learned .pad span{opacity:0}
 #hint{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 134px);transform:translateX(-50%);background:rgba(8,40,100,.5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:8px 16px;border-radius:99px;font-size:13px;font-weight:800;white-space:nowrap;pointer-events:none;transition:opacity .4s}
 #intro{position:absolute;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);background:linear-gradient(180deg,rgba(11,91,211,.1) 0%,rgba(6,40,95,.6) 100%);transition:opacity .4s;overflow:auto}
 #intro.hide{opacity:0;pointer-events:none}
@@ -201,7 +202,9 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>{if(e.code==='KeyF'||e.code==='Space')press('L',false);else if(e.code==='KeyJ')press('R',false)});
 addEventListener('blur',()=>{ptrs.clear();Lk=false;Rk=false;padL.classList.remove('on');padR.classList.remove('on')});
-function start(){au();$('intro').classList.add('hide');st='ready'}
+let seen=false;try{seen=localStorage.getItem('lax1-seen')==='1'}catch(e){}
+function start(){au();$('intro').classList.add('hide');st='ready';try{localStorage.setItem('lax1-seen','1')}catch(e){}}
+if(seen){$('intro').style.display='none';st='ready';stage.classList.add('learned')}
 $('play').addEventListener('click',start);
 $('mute').addEventListener('click',()=>{muted=!muted;au();if(mg)mg.gain.value=muted?0:.9;$('mute').classList.toggle('off',muted);try{localStorage.setItem('lax1-mute',muted?'1':'0')}catch(e){}});
 
@@ -318,7 +321,8 @@ function update(dt){
   for(const p of parts){p.l+=pd;const k=Math.exp(-p.dr*pd);p.vx*=k;p.vy=p.vy*k+p.g*pd;p.x+=p.vx*pd;p.y+=p.vy*pd;if(p.r!==undefined)p.r+=p.vr*pd}
   parts=parts.filter(p=>p.l<p.m);
   for(const r of rings)r.l+=pd;rings=rings.filter(r=>r.l<r.m);
-  $('hint').style.opacity=st==='ready'&&shots===0?1:0;
+  $('hint').style.opacity=st==='ready'&&shots===0&&!seen?1:0;
+  if(shots>=3)stage.classList.add('learned');
 }
 
 /* ---------- 描画 ---------- */
